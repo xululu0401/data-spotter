@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>对数找茬 - 数据质量检查工具</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.6;
+      color: #333;
+      background: #f5f5f5;
+      padding: 1rem;
+    }
+    .container { max-width: 1200px; margin: 0 auto; }
+    
+    header {
+      background: white;
+      padding: 1.5rem;
+      border-radius: 8px;
+      margin-bottom: 1rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    }
+    h1 { font-size: 1.8rem; margin-bottom: 0.5rem; color: #2c3e50; }
+    .subtitle { color: #7f8c8d; font-size: 0.95rem; }
+    
+    .input-section {
+      background: white;
+      padding: 1.5rem;
+      border-radius: 8px;
+      margin-bottom: 1rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    }
+    
+    textarea {
+      width: 100%;
+      min-height: 120px;
+      padding: 0.75rem;
+      border: 2px solid #e0e0e0;
+      border-radius: 4px;
+      font-family: "Consolas", "Monaco", monospace;
+      font-size: 0.9rem;
+      resize: vertical;
+    }
+    textarea:focus { outline: none; border-color: #3498db; }
+    
+    .presets {
+      display: flex;
+      gap: 0.5rem;
+      margin-top: 0.75rem;
+      flex-wrap: wrap;
+    }
+    .preset-btn {
+      padding: 0.5rem 1rem;
+      background: #ecf0f1;
+      border: 1px solid #bdc3c7;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 0.9rem;
+      transition: all 0.2s;
+    }
+    .preset-btn:hover { background: #3498db; color: white; border-color: #3498db; }
+    
+    .analyze-btn {
+      width: 100%;
+      padding: 1rem;
+      background: #27ae60;
+      color: white;
+      border: none;
+      border-radius: 4px;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      margin-top: 1rem;
+      transition: background 0.2s;
+    }
+    .analyze-btn:hover { background: #229954; }
+    .analyze-btn:disabled { background: #95a5a6; cursor: not-allowed; }
+    
+    .score-dashboard {
+      background: white;
+      padding: 1.5rem;
+      border-radius: 8px;
+      margin-bottom: 1rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+      text-align: center;
+    }
+    .score-value {
+      font-size: 3.5rem;
+      font-weight: 700;
+      margin: 1rem 0;
+    }
+    .score-ok { color: #27ae60; }
+    .score-warning { color: #f39c12; }
+    .score-danger { color: #e74c3c; }
+    .score-label { font-size: 1.1rem; color: #7f8c8d; }
+    
+    .checks-container {
+      display: grid;
+      gap: 1rem;
+      margin-bottom: 1rem;
+    }
+    
+    .check-card {
+      background: white;
+      padding: 1.25rem;
+      border-radius: 8px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+      border-left: 4px solid #bdc3c7;
+    }
+    .check-card.ok { border-left-color: #27ae60; }
+    .check-card.warning { border-left-color: #f39c12; }
+    .check-card.danger { border-left-color: #e74c3c; }
+    .check-card.insufficient { border-left-color: #95a5a6; }
+    
+    .check-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 0.75rem;
+    }
+    .check-title { font-size: 1.1rem; font-weight: 600; color: #2c3e50; }
+    .check-status {
+      padding: 0.25rem 0.75rem;
+      border-radius: 12px;
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+    .status-ok { background: #d5f4e6; color: #27ae60; }
+    .status-warning { background: #fef5e7; color: #f39c12; }
+    .status-danger { background: #fadbd8; color: #e74c3c; }
+    .status-insufficient { background: #ecf0f1; color: #7f8c8d; }
+    
+    .check-score {
+      font-size: 1.5rem;
+      font-weight: 700;
+      margin: 0.5rem 0;
+    }
+    .check-metrics {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 0.75rem;
+      margin-top: 1rem;
+    }
+    .metric {
+      padding: 0.5rem;
+      background: #f8f9fa;
+      border-radius: 4px;
+    }
+    .metric-label { font-size: 0.85rem; color: #7f8c8d; }
+    .metric-value { font-size: 1.1rem; font-weight: 600; color: #2c3e50; }
+    
+    .details-toggle {
+      margin-top: 0.75rem;
+      padding: 0.5rem 1rem;
+      background: #ecf0f1;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 0.9rem;
+    }
+    .details-toggle:hover { background: #d5dbdb; }
+    
+    .details-content {
+      margin-top: 0.75rem;
+      padding: 1rem;
+      background: #f8f9fa;
+      border-radius: 4px;
+      display: none;
+      font-size: 0.9rem;
+    }
+    .details-content.show { display: block; }
+    
+    .export-section {
+      background: white;
+      padding: 1.5rem;
+      border-radius: 8px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    }
+    .export-buttons {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+      gap: 0.75rem;
+    }
+    .export-btn {
+      padding: 0.75rem;
+      background: #3498db;
+      color: white;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 0.9rem;
+      transition: background 0.2s;
+    }
+    .export-btn:hover { background: #2980b9; }
+    
+    .hidden { display: none !important; }
+    
+    footer {
+      margin-top: 2rem;
+      padding: 1rem;
+      text-align: center;
+      color: #7f8c8d;
+      font-size: 0.85rem;
+    }
+    
+    @media (max-width: 768px) {
+      body { padding: 0.5rem; }
+      h1 { font-size: 1.5rem; }
+      .score-value { font-size: 2.5rem; }
+      .check-metrics { grid-template-columns: 1fr; }
+      .export-buttons { grid-template-columns: 1fr 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>对数找茬</h1>
+      <p class="subtitle">数据质量检查 · 识别造假信号 · 四项统计检验</p>
+    </header>
+
+    <div class="input-section">
+      <label for="dataInput" style="display: block; margin-bottom: 0.5rem; font-weight: 600;">
+        输入数据（单列或多列CSV，空格/换行/逗号/制表符分隔）
+      </label>
+      <textarea id="dataInput" placeholder="粘贴或输入数值数据，例如：&#10;1.23 4.56 7.89&#10;或CSV格式：&#10;1.1,2.2,3.3&#10;4.4,5.5,6.6"></textarea>
+      
+      <div class="presets">
+        <button class="preset-btn" data-preset="normal">场景1：正常测量</button>
+        <button class="preset-btn" data-preset="suspicious">场景2：可疑数据</button>
+        <button class="preset-btn" data-preset="fabricated">场景3：人为编造</button>
+      </div>
+      
+      <button class="analyze-btn" id="analyzeBtn">开始检查</button>
+    </div>
+
+    <div id="resultsContainer" class="hidden">
+      <div class="score-dashboard">
+        <div class="score-label">总体可疑度</div>
+        <div id="totalScore" class="score-value">--</div>
+        <div id="scoreStatus" class="score-label">--</div>
+      </div>
+
+      <div class="checks-container">
+        <div class="check-card" id="checkDuplicates">
+          <div class="check-header">
+            <span class="check-title">1️⃣ 重复值频率检查</span>
+            <span class="check-status">--</span>
+          </div>
+          <div class="check-score">--</div>
+          <div class="check-metrics" id="duplicatesMetrics"></div>
+          <button class="details-toggle" onclick="toggleDetails('duplicates')">查看详情</button>
+          <div class="details-content" id="duplicatesDetails"></div>
+        </div>
+
+        <div class="check-card" id="checkBenford">
+          <div class="check-header">
+            <span class="check-title">2️⃣ 本福德定律检验</span>
+            <span class="check-status">--</span>
+          </div>
+          <div class="check-score">--</div>
+          <div class="check-metrics" id="benfordMetrics"></div>
+          <button class="details-toggle" onclick="toggleDetails('benford')">查看详情</button>
+          <div class="details-content" id="benfordDetails"></div>
+        </div>
+
+        <div class="check-card" id="checkLastDigits">
+          <div class="check-header">
+            <span class="check-title">3️⃣ 尾数分布检查</span>
+            <span class="check-status">--</span>
+          </div>
+          <div class="check-score">--</div>
+          <div class="check-metrics" id="lastDigitsMetrics"></div>
+          <button class="details-toggle" onclick="toggleDetails('lastDigits')">查看详情</button>
+          <div class="details-content" id="lastDigitsDetails"></div>
+        </div>
+
+        <div class="check-card" id="checkVariance">
+          <div class="check-header">
+            <span class="check-title">4️⃣ 组间方差一致性</span>
+            <span class="check-status">--</span>
+          </div>
+          <div class="check-score">--</div>
+          <div class="check-metrics" id="varianceMetrics"></div>
+          <button class="details-toggle" onclick="toggleDetails('variance')">查看详情</button>
+          <div class="details-content" id="varianceDetails"></div>
+        </div>
+      </div>
+
+      <div class="export-section">
+        <h3 style="margin-bottom: 1rem;">导出报告</h3>
+        <div class="export-buttons">
+          <button class="export-btn" onclick="exportCSV()">CSV表格</button>
+          <button class="export-btn" onclick="exportMarkdown()">Markdown</button>
+          <button class="export-btn" onclick="exportJSON()">JSON数据</button>
+          <button class="export-btn" onclick="exportPNG()">PNG图片</button>
+        </div>
+      </div>
+    </div>
+
+    <footer>
+      <p>本工具基于统计规律识别数据异常模式，高可疑度不等于法律意义上的"造假"</p>
+      <p>不能替代领域专家判断 · 小样本（N&lt;30）结果仅供参考 · 数据仅在本地处理</p>
+    </footer>
+  </div>
+
+  <script src="core.js"></script>
+  <script src="ui.js"></script>
+</body>
+</html>
