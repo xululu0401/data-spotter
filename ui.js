@@ -2,24 +2,8 @@
  * 对数找茬 - UI交互逻辑
  */
 
-// 预设场景数据
-const PRESETS = {
-  normal: {
-    name: '正常测量数据',
-    description: '100个模拟吸光度值，自然波动',
-    data: Array(100).fill(0).map((_, i) => (0.5 + (i % 10) * 0.03 + Math.random() * 0.02).toFixed(3)).join(' ')
-  },
-  suspicious: {
-    name: '可疑数据',
-    description: '100个数值，其中38个完全相同的2.457',
-    data: [...Array(38).fill('2.457'), ...Array(62).fill(0).map((_, i) => (2.4 + Math.random() * 0.2).toFixed(3))].join(' ')
-  },
-  fabricated: {
-    name: '人为编造',
-    description: '50个数值，尾数全是0或5',
-    data: Array(50).fill(0).map((_, i) => (i % 2 === 0 ? i * 10 : i * 10 + 5)).join(' ')
-  }
-};
+// 预设场景数据：由 core.js 用固定种子生成（虚构示例，每次打开都一样）
+const PRESETS = DataSpotter.presets();
 
 let currentResult = null;
 
@@ -35,15 +19,30 @@ document.addEventListener('DOMContentLoaded', () => {
     btn.addEventListener('click', () => {
       const preset = PRESETS[btn.dataset.preset];
       document.getElementById('dataInput').value = preset.data;
+      document.querySelectorAll('.preset-btn').forEach(b => b.classList.toggle('active', b === btn));
       saveInput();
+      analyze();
     });
   });
 
   // 分析按钮
-  document.getElementById('analyzeBtn').addEventListener('click', analyze);
+  document.getElementById('analyzeBtn').addEventListener('click', () => analyze());
   
   // 输入框变化时保存
-  document.getElementById('dataInput').addEventListener('input', saveInput);
+  let timer = null;
+  document.getElementById('dataInput').addEventListener('input', () => {
+    saveInput();
+    document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+    clearTimeout(timer);
+    timer = setTimeout(() => analyze({ quiet: true }), 300);
+  });
+
+  // 首次打开没有保存的数据 → 默认载入场景2
+  if (!saved) {
+    document.getElementById('dataInput').value = PRESETS.suspicious.data;
+    document.querySelector('.preset-btn[data-preset="suspicious"]').classList.add('active');
+  }
+  analyze({ quiet: true, noScroll: true });
 });
 
 function saveInput() {
@@ -51,27 +50,38 @@ function saveInput() {
   localStorage.setItem('dataSpotterInput', input);
 }
 
-function analyze() {
+function showError(msg) {
+  const el = document.getElementById('inputError');
+  el.textContent = msg || '';
+  el.classList.toggle('hidden', !msg);
+}
+
+function analyze(opts) {
+  opts = opts || {};
   const input = document.getElementById('dataInput').value.trim();
-  
+  const box = document.getElementById('resultsContainer');
+
   if (!input) {
-    alert('请输入数据');
+    currentResult = null;
+    box.classList.add('hidden');
+    showError(opts.quiet ? '' : '请先粘贴数据，或点上面的示例');
     return;
   }
 
   const result = DataSpotter.analyze(input);
-  
+
   if (result.error) {
-    alert('错误：' + result.error);
+    currentResult = null;
+    box.classList.add('hidden');
+    showError('没法检查：' + result.error);
     return;
   }
 
+  showError('');
   currentResult = result;
   renderResults(result);
-  document.getElementById('resultsContainer').classList.remove('hidden');
-  
-  // 滚动到结果区域
-  document.getElementById('resultsContainer').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  box.classList.remove('hidden');
+  if (!opts.quiet && !opts.noScroll) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 function renderResults(result) {
@@ -136,7 +146,7 @@ function renderDuplicatesCheck(check) {
       `<tr><td>${d.value}</td><td>${d.count}</td><td>${d.percent}%</td></tr>`
     ).join('');
     detailsEl.innerHTML = `
-      <p><strong>高频重复值（前10个）：</strong></p>
+      <p><strong>高频重复值（前10个）：</strong>出现 ≥ 3 次的值建议回到原始记录核对</p>
       <table style="width: 100%; margin-top: 0.5rem; border-collapse: collapse;">
         <thead>
           <tr style="background: #ecf0f1;">
@@ -165,14 +175,18 @@ function renderBenfordCheck(check) {
     ok: '通过',
     warning: '警告',
     danger: '异常',
-    insufficient: '不适用'
+    insufficient: '样本不足',
+    na: '不适用'
   };
   statusEl.textContent = statusText[check.status];
   statusEl.className = 'check-status status-' + check.status;
   
   const scoreEl = card.querySelector('.check-score');
-  if (check.status === 'insufficient') {
-    scoreEl.textContent = '样本量不足（需≥30）';
+  if (check.status === 'na') {
+    scoreEl.textContent = '不计分';
+    scoreEl.style.color = '#95a5a6';
+  } else if (check.status === 'insufficient') {
+    scoreEl.textContent = '样本量不足（需≥30个非零数）';
     scoreEl.style.color = '#95a5a6';
   } else {
     scoreEl.textContent = `可疑度: ${check.suspicionScore}`;
@@ -180,7 +194,10 @@ function renderBenfordCheck(check) {
   }
   
   const metricsEl = document.getElementById('benfordMetrics');
-  if (check.status !== 'insufficient') {
+  if (check.status === 'na') {
+    metricsEl.innerHTML = `<div class="metric"><div class="metric-label">数量级跨度</div><div class="metric-value">${check.spanOrders}</div></div>
+      <div class="metric"><div class="metric-label">原因</div><div class="metric-value" style="font-size:0.9rem">${check.reason}</div></div>`;
+  } else if (check.status !== 'insufficient') {
     metricsEl.innerHTML = `
       <div class="metric">
         <div class="metric-label">χ² 值</div>
@@ -188,7 +205,7 @@ function renderBenfordCheck(check) {
       </div>
       <div class="metric">
         <div class="metric-label">p-value</div>
-        <div class="metric-value">${check.pValue}</div>
+        <div class="metric-value">${check.pValue < 0.001 ? '< 0.001' : check.pValue.toFixed(3)}</div>
       </div>
       <div class="metric">
         <div class="metric-label">符合度</div>
@@ -200,7 +217,7 @@ function renderBenfordCheck(check) {
   }
   
   const detailsEl = document.getElementById('benfordDetails');
-  if (check.status !== 'insufficient' && check.distribution) {
+  if (check.status !== 'insufficient' && check.status !== 'na' && check.distribution) {
     const rows = Object.entries(check.distribution).map(([digit, data]) => 
       `<tr><td>${digit}</td><td>${data.observed}</td><td>${data.observedPct}%</td><td>${data.expectedPct}%</td></tr>`
     ).join('');
@@ -222,7 +239,9 @@ function renderBenfordCheck(check) {
       </p>
     `;
   } else {
-    detailsEl.innerHTML = '<p>样本量不足（需要至少30个非零数值）或数据不适用本福德定律</p>';
+    detailsEl.innerHTML = check.status === 'na'
+      ? '<p>本福德定律只适用于横跨好几个数量级的数据（金额、人口、流量等）。同一仪器在窄范围内的读数天然不符合它，所以这一项不计入总分。</p>'
+      : '<p>样本量不足（需要至少30个非零数值）</p>';
   }
 }
 
@@ -275,11 +294,11 @@ function renderLastDigitsCheck(check) {
       `<tr><td>${digit}</td><td>${data.count}</td><td>${data.percent}%</td><td>${data.expected}</td></tr>`
     ).join('');
     detailsEl.innerHTML = `
-      <p><strong>个位数字分布（0-9）：</strong></p>
+      <p><strong>末位数字分布（0-9）：</strong></p>
       <table style="width: 100%; margin-top: 0.5rem; border-collapse: collapse;">
         <thead>
           <tr style="background: #ecf0f1;">
-            <th style="padding: 0.5rem;">个位</th>
+            <th style="padding: 0.5rem;">末位</th>
             <th style="padding: 0.5rem;">实际</th>
             <th style="padding: 0.5rem;">实际%</th>
             <th style="padding: 0.5rem;">期望</th>
@@ -288,7 +307,7 @@ function renderLastDigitsCheck(check) {
         <tbody>${rows}</tbody>
       </table>
       <p style="margin-top: 0.75rem; color: #7f8c8d; font-size: 0.85rem;">
-        <strong>判据：</strong>自然测量的个位数字应接近均匀分布（各10%）。人为编造倾向于避免0和5，或过度使用整数。均匀度 < 0.6 高度可疑。
+        <strong>判据：</strong>取每个数「记下来的最后一位」（2.457 取 7，35 取 5）。正常记录的末位接近均匀（各10%）；人为凑数常集中在 0 和 5。可疑度 > 60 判异常。
       </p>
     `;
   } else {
@@ -381,8 +400,8 @@ function exportCSV() {
     '',
     '检查项,可疑度,状态,关键指标',
     `重复值频率,${currentResult.checks.duplicates.suspicionScore},${currentResult.checks.duplicates.status},重复组${currentResult.checks.duplicates.duplicateGroups}个/最大重复${currentResult.checks.duplicates.maxRepeat}次`,
-    `本福德定律,${currentResult.checks.benford.suspicionScore},${currentResult.checks.benford.status},χ²=${currentResult.checks.benford.chiSquare}`,
-    `尾数分布,${currentResult.checks.lastDigits.suspicionScore},${currentResult.checks.lastDigits.status},均匀度=${currentResult.checks.lastDigits.uniformity}`,
+    `本福德定律,${currentResult.checks.benford.suspicionScore},${currentResult.checks.benford.status},${currentResult.checks.benford.status === 'na' ? '跨度' + currentResult.checks.benford.spanOrders + '个数量级' : 'χ²=' + currentResult.checks.benford.chiSquare}`,
+    `末位数字,${currentResult.checks.lastDigits.suspicionScore},${currentResult.checks.lastDigits.status},均匀度=${currentResult.checks.lastDigits.uniformity}`,
     `方差一致性,${currentResult.checks.variance.suspicionScore},${currentResult.checks.variance.status},CV=${currentResult.checks.variance.cvOfSD}`
   ];
   
@@ -415,9 +434,9 @@ function exportMarkdown() {
 - **可疑度**: ${currentResult.checks.benford.suspicionScore}
 - **状态**: ${currentResult.checks.benford.status}
 - **χ² 值**: ${currentResult.checks.benford.chiSquare}
-- **p-value**: ${currentResult.checks.benford.pValue}
+- **p-value**: ${currentResult.checks.benford.status === 'na' ? '不适用（' + currentResult.checks.benford.reason + '）' : currentResult.checks.benford.pValue}
 
-### 3. 尾数分布检查
+### 3. 末位数字检查
 
 - **可疑度**: ${currentResult.checks.lastDigits.suspicionScore}
 - **状态**: ${currentResult.checks.lastDigits.status}
@@ -446,7 +465,47 @@ function exportJSON() {
 }
 
 function exportPNG() {
-  alert('PNG导出功能：请使用浏览器的截图功能或打印到PDF来保存当前报告');
+  if (!currentResult) return;
+  const r = currentResult;
+  const W = 1080, H = 1350, c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  const font = (px, w) => `${w || 400} ${px}px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif`;
+  const color = { ok: '#27ae60', warning: '#f39c12', danger: '#e74c3c', na: '#95a5a6', insufficient: '#95a5a6' };
+  const label = { ok: '通过', warning: '警告', danger: '异常', na: '不适用', insufficient: '样本不足' };
+  g.fillStyle = '#f5f5f5'; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#2c3e50'; g.font = font(56, 700); g.fillText('对数找茬 · 检查单', 72, 120);
+  g.fillStyle = '#7f8c8d'; g.font = font(28); g.fillText(`样本量 ${r.sampleSize} · 分组 ${r.groupCount}`, 72, 172);
+  g.fillStyle = '#fff'; g.fillRect(72, 220, W - 144, 260);
+  g.fillStyle = color[r.overallStatus]; g.font = font(150, 700); g.fillText(String(r.totalScore), 120, 410);
+  g.font = font(44, 700); g.fillText({ ok: '低风险', warning: '需要注意', danger: '高度可疑' }[r.overallStatus], 420, 340);
+  g.fillStyle = '#7f8c8d'; g.font = font(28); g.fillText('总体可疑度（0–100）', 420, 400);
+  const rows = [
+    ['重复值频率', r.checks.duplicates, `最多重复 ${r.checks.duplicates.maxRepeat} 次 · 重复率 ${r.checks.duplicates.duplicateRate || 0}%`],
+    ['本福德定律', r.checks.benford, r.checks.benford.status === 'na' ? `跨度 ${r.checks.benford.spanOrders} 个数量级，不适用` : `χ² = ${r.checks.benford.chiSquare}`],
+    ['末位数字', r.checks.lastDigits, `均匀度 ${r.checks.lastDigits.uniformity} · χ² = ${r.checks.lastDigits.chiSquare}`],
+    ['组间方差', r.checks.variance, r.checks.variance.cvOfSD ? `标准差 CV = ${r.checks.variance.cvOfSD}` : '单列数据不适用']
+  ];
+  rows.forEach(([name, ck, info], i) => {
+    const y = 530 + i * 165;
+    g.fillStyle = '#fff'; g.fillRect(72, y, W - 144, 140);
+    g.fillStyle = color[ck.status] || '#95a5a6'; g.fillRect(72, y, 10, 140);
+    g.fillStyle = '#2c3e50'; g.font = font(36, 700); g.fillText(`${i + 1}. ${name}`, 112, y + 58);
+    g.fillStyle = '#7f8c8d'; g.font = font(26); g.fillText(info.slice(0, 34), 112, y + 106);
+    g.fillStyle = color[ck.status] || '#95a5a6'; g.font = font(34, 700);
+    const t = label[ck.status] + (['ok', 'warning', 'danger'].includes(ck.status) ? ` ${ck.suspicionScore}` : '');
+    g.fillText(t, W - 112 - g.measureText(t).width, y + 82);
+  });
+  g.fillStyle = '#95a5a6'; g.font = font(24);
+  g.fillText('统计信号不等于造假结论，需回到原始记录核对 · 示例数据为虚构', 72, 1260);
+  g.fillText('xululu0401.github.io/data-spotter', 72, 1300);
+  c.toBlob(blob => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'data-spotter-card.png';
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, 'image/png');
 }
 
 function download(filename, content, type) {

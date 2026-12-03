@@ -60,6 +60,12 @@
       font-size: 0.9rem;
       transition: all 0.2s;
     }
+    .preset-btn.active { background: #2c3e50; color: white; border-color: #2c3e50; }
+    .input-error { margin-top: 0.75rem; padding: 0.6rem 0.8rem; background: #fadbd8; color: #c0392b; border-radius: 4px; font-size: 0.9rem; }
+    .status-na { background: #ecf0f1; color: #7f8c8d; }
+    .check-card.na { border-left-color: #95a5a6; }
+    .details-content table { display: block; overflow-x: auto; }
+    .metric-value { overflow-wrap: anywhere; }
     .preset-btn:hover { background: #3498db; color: white; border-color: #3498db; }
     
     .analyze-btn {
@@ -233,6 +239,7 @@
         <button class="preset-btn" data-preset="fabricated">场景3：人为编造</button>
       </div>
       
+      <p id="inputError" class="input-error hidden"></p>
       <button class="analyze-btn" id="analyzeBtn">开始检查</button>
     </div>
 
@@ -268,7 +275,7 @@
 
         <div class="check-card" id="checkLastDigits">
           <div class="check-header">
-            <span class="check-title">3️⃣ 尾数分布检查</span>
+            <span class="check-title">3️⃣ 末位数字检查</span>
             <span class="check-status">--</span>
           </div>
           <div class="check-score">--</div>
